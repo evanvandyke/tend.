@@ -23,7 +23,7 @@ The handful of documents that are authoritative for this project — the ones a 
 Tend. is a personal household almanac PWA — lawn care, garden planning, and task management framed as seasons, rhythms, and conditions you orient to weekly. Stack: Next.js 16 (App Router), TypeScript, Tailwind v4, Neon Postgres + Drizzle ORM, Auth.js v5 (credentials + JWT), deployed on Vercel (auto-deploy from `main`). All-serif parchment aesthetic, no dark mode.
 
 ## Tend. is not what you'd assume
-- **Data layer is Neon Postgres + Drizzle ORM + Auth.js v5, not Supabase.** The README still says Supabase from the original plan; the code (`package.json`, `drizzle.config.ts`, `lib/`) is the truth — `@neondatabase/serverless`, `drizzle-orm`, `@auth/drizzle-adapter`, `next-auth` v5 beta. Trust the code.
+- **Data layer is Neon Postgres + Drizzle ORM + Auth.js v5, not Supabase.** The original plan referenced Supabase; the code is the truth — `@neondatabase/serverless`, `drizzle-orm`, `@auth/drizzle-adapter`, `next-auth` v5 beta. Trust the code.
 - **Auth is layout-based, not middleware.** Next.js 16 deprecated middleware auth, so checks live in layouts.
 - **Service worker is hand-written (`public/sw.js`), not Serwist-generated.** The Serwist wrapper was removed due to Edge Runtime `__dirname` errors.
 

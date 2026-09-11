@@ -1,10 +1,10 @@
 # Tend. — Session Instructions
 
-Partnership principles live in `~/.claude/CLAUDE.md` (already loaded every session). This file is project-specific only. It loads every session and stays in context the whole time, so keep it lean: orientation and pointers, never a state log.
+Partnership principles live in `~/.agents/AGENTS.md` (already loaded every session). This file is project-specific only. It loads every session and stays in context the whole time, so keep it lean: orientation and pointers, never a state log.
 
 ## At session start, read in order
 1. `AGENDA.md` (project root) — what's next, and why.
-2. `MEMORY.md` + `feedback.md` — long-term context and earned rules. **These live in this project's harness memory safe-dir, NOT the project root:** `~/.claude/projects/-Users-evanvandyke-Documents-Code-Projects-tend-/memory/`. (The harness also surfaces project memory in context at session start.)
+2. `MEMORY.md` + `feedback.md` — long-term context and earned rules. **These live in this project's harness memory safe-dir, NOT the project root:** `~/.agents/projects/-Users-evanvandyke-Documents-Code-Projects-tend-/memory/`. (The harness also surfaces project memory in context at session start.)
 3. The canonical docs below.
 
 Prove you read them by summarizing their current state in your first response. If you can't summarize it, you didn't read it — go read it before doing anything else.
@@ -28,4 +28,4 @@ Tend. is a personal household almanac PWA — lawn care, garden planning, and ta
 - **Service worker is hand-written (`public/sw.js`), not Serwist-generated.** The Serwist wrapper was removed due to Edge Runtime `__dirname` errors.
 
 ---
-Need a section beyond these? The canonical menu of project sections, each with its purpose, is `~/.claude/project-template/CLAUDE-SECTIONS.md`. Add only what fits; keep this file lean.
+Need a section beyond these? The canonical menu of project sections, each with its purpose, is `~/.agents/project-template/AGENTS-SECTIONS.md`. Add only what fits; keep this file lean.

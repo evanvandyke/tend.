@@ -2,7 +2,7 @@ import { Module, ModuleTaskTemplate } from './types';
 import { lawnUtahModule } from './lawn-utah';
 
 export type { Module, ModuleTaskTemplate };
-export { isInWindow } from './utils';
+export { getRecentlyClosedTasks, isInWindow } from './utils';
 
 const gardenModule: Module = {
   slug: 'garden',

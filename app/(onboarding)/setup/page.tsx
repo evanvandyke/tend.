@@ -1,7 +1,21 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
+import { Checkbox } from '@/components/ui/checkbox';
+
+type Step = 'location' | 'modules' | 'catch-up' | 'notifications' | 'ready';
+
+interface CatchUpItem {
+  moduleSlug: string;
+  taskSlug: string;
+}
+
+interface CatchUpGroup {
+  moduleSlug: string;
+  moduleName: string;
+  tasks: { taskSlug: string; title: string; content: string; closedOn: string }[];
+}
 
 interface Module {
   slug: string;
@@ -10,12 +24,29 @@ interface Module {
   region?: string;
   taskCount: number;
   enabled: boolean;
+  saving?: boolean;
 }
 
 const MODULE_COLORS: Record<string, string> = {
   'lawn-utah': 'var(--forest)',
   garden: 'var(--mustard)',
 };
+
+function subscribeToDisplayMode(onChange: () => void) {
+  const media = window.matchMedia('(display-mode: standalone)');
+  media.addEventListener('change', onChange);
+  return () => media.removeEventListener('change', onChange);
+}
+
+function standaloneDisplay() {
+  return window.matchMedia('(display-mode: standalone)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
+
+function closedDateLabel(date: string) {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
 
 function urlBase64ToUint8Array(base64String: string) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -28,37 +59,45 @@ function urlBase64ToUint8Array(base64String: string) {
 
 export default function SetupPage() {
   const router = useRouter();
-  const [step, setStep] = useState(1);
+  const [requestedStep, setStep] = useState<Step>('location');
   const [animating, setAnimating] = useState(false);
   const [direction, setDirection] = useState<'forward' | 'back'>('forward');
 
-  // Step 1: Location
   const [zip, setZip] = useState('');
   const [savingZip, setSavingZip] = useState(false);
 
-  // Step 2: Modules
   const [modules, setModules] = useState<Module[]>([]);
   const [loadingModules, setLoadingModules] = useState(true);
+  const pendingToggles = useRef(new Map<string, Promise<boolean>>());
+  const [loadingCatchUp, setLoadingCatchUp] = useState(false);
+  const [groups, setGroups] = useState<CatchUpGroup[]>([]);
+  const [selected, setSelected] = useState<CatchUpItem[]>([]);
+  const catchUpSaved = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
-  // Step 3: Notifications
   const [notifState, setNotifState] = useState<'idle' | 'loading' | 'granted' | 'denied'>('idle');
-  const [isStandalone, setIsStandalone] = useState(false);
+  const isStandalone = useSyncExternalStore(subscribeToDisplayMode, standaloneDisplay, () => false);
+  const afterCatchUp = isStandalone ? 'notifications' : 'ready';
+  const step = requestedStep === 'notifications' ? afterCatchUp : requestedStep;
+  const steps: Step[] = ['location', 'modules'];
+  if (groups.length) steps.push('catch-up');
+  if (isStandalone) steps.push('notifications');
+  steps.push('ready');
 
-  useEffect(() => {
-    const standalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (navigator as unknown as { standalone?: boolean }).standalone === true;
-    setIsStandalone(standalone);
-  }, []);
-
-  const goTo = useCallback((nextStep: number, dir: 'forward' | 'back') => {
+  function goTo(nextStep: Step, dir: 'forward' | 'back') {
+    setError('');
     setDirection(dir);
     setAnimating(true);
     setTimeout(() => {
       setStep(nextStep);
       setAnimating(false);
     }, 200);
-  }, []);
+  }
+
+  function goBack() {
+    goTo(steps[steps.indexOf(step) - 1], 'back');
+  }
 
   // Fetch modules on mount
   useEffect(() => {
@@ -84,16 +123,91 @@ export default function SetupPage() {
       // Non-blocking — settings can be updated later
     }
     setSavingZip(false);
-    goTo(2, 'forward');
+    goTo('modules', 'forward');
   }
 
-  async function handleToggleModule(slug: string, enabled: boolean) {
-    setModules((prev) => prev.map((m) => (m.slug === slug ? { ...m, enabled } : m)));
-    await fetch('/api/modules', {
+  function handleToggleModule(slug: string, enabled: boolean) {
+    if (pendingToggles.current.has(slug)) return;
+    setGroups([]);
+    setError('');
+    setModules((prev) => prev.map((m) => (m.slug === slug ? { ...m, enabled, saving: true } : m)));
+    const request = fetch('/api/modules', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ moduleSlug: slug, enabled }),
-    });
+    }).then((response) => {
+      if (!response.ok) throw new Error();
+      setModules((prev) => prev.map((m) => m.slug === slug ? { ...m, saving: false } : m));
+      return true;
+    }).catch(() => {
+      setModules((prev) => prev.map((m) => m.slug === slug ? { ...m, enabled: !enabled, saving: false } : m));
+      setError('Couldn’t save your module choice. Please try again.');
+      return false;
+    }).finally(() => pendingToggles.current.delete(slug));
+    pendingToggles.current.set(slug, request);
+  }
+
+  async function handleModulesNext() {
+    setLoadingCatchUp(true);
+    const toggleResults = await Promise.all(pendingToggles.current.values());
+    if (toggleResults.includes(false)) {
+      setLoadingCatchUp(false);
+      return;
+    }
+    let nextGroups: CatchUpGroup[] = [];
+    try {
+      const response = await fetch('/api/onboarding/catch-up', { cache: 'no-store' });
+      if (response.ok) {
+        const data = await response.json();
+        if (Array.isArray(data.groups)) nextGroups = data.groups;
+      }
+    } catch {
+      // An unavailable checklist can be skipped during setup.
+    }
+    setGroups(nextGroups);
+    setSelected((items) => items.filter((item) => nextGroups.some((group) =>
+      group.moduleSlug === item.moduleSlug && group.tasks.some((task) => task.taskSlug === item.taskSlug)
+    )));
+    goTo(nextGroups.length ? 'catch-up' : afterCatchUp, 'forward');
+    setLoadingCatchUp(false);
+  }
+
+  function toggleTask(moduleSlug: string, taskSlug: string, checked: boolean) {
+    setSelected((items) => checked
+      ? [...items, { moduleSlug, taskSlug }]
+      : items.filter((item) => item.moduleSlug !== moduleSlug || item.taskSlug !== taskSlug));
+  }
+
+  async function finishSetup() {
+    if (submitting) return;
+    setSubmitting(true);
+    setError('');
+    let message = 'Couldn’t save your catch-up tasks. Please try again.';
+    try {
+      if (selected.length && !catchUpSaved.current) {
+        const response = await fetch('/api/onboarding/catch-up', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: selected }),
+        });
+        if (response.status === 409) {
+          router.push('/now');
+          return;
+        }
+        if (response.status === 400) {
+          message = 'Your catch-up list has changed. Go back to Modules to refresh it.';
+        }
+        if (!response.ok) throw new Error();
+        catchUpSaved.current = true;
+      }
+      message = 'Couldn’t finish setup. Please try again.';
+      const response = await fetch('/api/settings/onboarding', { method: 'POST' });
+      if (!response.ok) throw new Error();
+      router.push('/now');
+    } catch {
+      setError(message);
+      setSubmitting(false);
+    }
   }
 
   async function handleEnableNotifications() {
@@ -194,8 +308,14 @@ export default function SetupPage() {
     textDecoration: 'underline',
   };
 
+  const errorMessage = error && (
+    <p role="alert" style={{ color: 'var(--error)', fontFamily: 'var(--font-body)', fontSize: 14, marginBottom: 12, textAlign: 'center' }}>
+      {error}
+    </p>
+  );
+
   return (
-    <div style={containerStyle}>
+    <div style={containerStyle} inert={animating}>
       {/* Step indicator */}
       <div
         style={{
@@ -205,7 +325,7 @@ export default function SetupPage() {
           marginBottom: 32,
         }}
       >
-        {(isStandalone ? [1, 2, 3, 4] : [1, 2, 4]).map((s) => (
+        {steps.map((s) => (
           <div
             key={s}
             style={{
@@ -219,8 +339,7 @@ export default function SetupPage() {
         ))}
       </div>
 
-      {/* Step 1: Location */}
-      {step === 1 && (
+      {step === 'location' && (
         <div>
           <h1 style={titleStyle}>Where are you?</h1>
           <p style={subtitleStyle}>
@@ -268,8 +387,7 @@ export default function SetupPage() {
         </div>
       )}
 
-      {/* Step 2: Modules */}
-      {step === 2 && (
+      {step === 'modules' && (
         <div>
           <h1 style={titleStyle}>What do you tend?</h1>
           <p style={subtitleStyle}>
@@ -332,11 +450,15 @@ export default function SetupPage() {
 
                   {/* Toggle */}
                   <button
+                    role="switch"
+                    aria-checked={mod.enabled}
+                    aria-label={mod.name}
+                    disabled={mod.saving || loadingCatchUp}
                     onClick={() => handleToggleModule(mod.slug, !mod.enabled)}
                     style={{
                       width: 44,
-                      height: 26,
-                      borderRadius: 13,
+                      height: 24,
+                      borderRadius: 12,
                       border: 'none',
                       background: mod.enabled ? 'var(--forest)' : 'var(--hairline)',
                       position: 'relative',
@@ -350,12 +472,12 @@ export default function SetupPage() {
                         width: 20,
                         height: 20,
                         borderRadius: '50%',
-                        background: 'white',
+                        background: 'var(--vellum)',
                         position: 'absolute',
-                        top: 3,
-                        left: mod.enabled ? 21 : 3,
+                        top: 2,
+                        left: mod.enabled ? 22 : 2,
                         transition: 'left 0.2s ease',
-                        boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+                        boxShadow: 'var(--shadow-1)',
                       }}
                     />
                   </button>
@@ -364,20 +486,73 @@ export default function SetupPage() {
             </div>
           )}
 
-          <button onClick={() => goTo(isStandalone ? 3 : 4, 'forward')} style={buttonStyle}>
-            Next
+          {errorMessage}
+          <button onClick={handleModulesNext} disabled={loadingModules || loadingCatchUp} style={buttonStyle}>
+            {loadingCatchUp ? 'Loading...' : 'Next'}
           </button>
 
           <p style={{ textAlign: 'center', marginTop: 16 }}>
-            <button onClick={() => goTo(1, 'back')} style={backStyle}>
+            <button onClick={goBack} disabled={loadingCatchUp} style={backStyle}>
               Back
             </button>
           </p>
         </div>
       )}
 
-      {/* Step 3: Notifications */}
-      {step === 3 && (
+      {step === 'catch-up' && (
+        <div>
+          <h1 style={titleStyle}>Catch up on the season</h1>
+          <p style={subtitleStyle}>
+            These windows closed in the last few weeks. Check anything you still need to do and we&rsquo;ll
+            add it to your tasks. Leave the rest unchecked and we&rsquo;ll consider it handled.
+          </p>
+
+          <div style={{ maxHeight: '45dvh', overflowY: 'auto', marginBottom: 24 }}>
+            {groups.map(({ moduleSlug, moduleName, tasks }) => (
+              <section key={moduleSlug}>
+                <h2 style={{
+                  display: 'flex', alignItems: 'center', gap: 6, padding: '8px 16px',
+                  fontFamily: 'var(--font-display)', fontSize: 11, fontWeight: 600,
+                  textTransform: 'uppercase', letterSpacing: '0.18em', color: 'var(--text-secondary)',
+                }}>
+                  <span aria-hidden="true" style={{
+                    width: 6, height: 6, borderRadius: '50%', background: MODULE_COLORS[moduleSlug] || 'var(--forest)',
+                  }} />
+                  {moduleName}
+                </h2>
+                {tasks.map(({ taskSlug, title, closedOn }) => (
+                  <label key={taskSlug} className="hover:bg-[var(--aged-paper)] active:bg-[var(--aged-paper)]" style={{
+                    position: 'relative', display: 'flex', alignItems: 'center', minHeight: 60,
+                    padding: '4px 16px 4px 4px', cursor: 'pointer', fontFamily: 'var(--font-body)',
+                  }}>
+                    <Checkbox
+                      checked={selected.some((item) => item.moduleSlug === moduleSlug && item.taskSlug === taskSlug)}
+                      onChange={(checked) => toggleTask(moduleSlug, taskSlug, checked)}
+                      className="shrink-0"
+                    />
+                    <span>
+                      <span style={{ display: 'block', fontSize: 16, color: 'var(--iron-gall)' }}>{title}</span>
+                      <span style={{ display: 'block', fontSize: 13, color: 'var(--text-secondary)' }}>
+                        Closed {closedDateLabel(closedOn)}
+                      </span>
+                    </span>
+                    <span aria-hidden="true" style={{
+                      position: 'absolute', bottom: 0, left: 48, right: 0, height: 0.5, background: 'var(--hairline)',
+                    }} />
+                  </label>
+                ))}
+              </section>
+            ))}
+          </div>
+
+          <button onClick={() => goTo(afterCatchUp, 'forward')} style={buttonStyle}>Next</button>
+          <p style={{ textAlign: 'center', marginTop: 16 }}>
+            <button onClick={goBack} style={backStyle}>Back</button>
+          </p>
+        </div>
+      )}
+
+      {step === 'notifications' && (
         <div>
           <h1 style={titleStyle}>Stay in the loop</h1>
           <p style={subtitleStyle}>
@@ -398,7 +573,7 @@ export default function SetupPage() {
               >
                 You&rsquo;re all set! 🔔
               </div>
-              <button onClick={() => goTo(4, 'forward')} style={buttonStyle}>
+              <button onClick={() => goTo('ready', 'forward')} style={buttonStyle}>
                 Next
               </button>
             </>
@@ -432,7 +607,7 @@ export default function SetupPage() {
 
               <p style={{ textAlign: 'center', marginTop: 16 }}>
                 <button
-                  onClick={() => goTo(4, 'forward')}
+                  onClick={() => goTo('ready', 'forward')}
                   style={backStyle}
                 >
                   Skip
@@ -442,15 +617,14 @@ export default function SetupPage() {
           )}
 
           <p style={{ textAlign: 'center', marginTop: 16 }}>
-            <button onClick={() => goTo(2, 'back')} style={backStyle}>
+            <button onClick={goBack} style={backStyle}>
               Back
             </button>
           </p>
         </div>
       )}
 
-      {/* Step 4: Ready */}
-      {step === 4 && (
+      {step === 'ready' && (
         <div>
           <h1 style={titleStyle}>You&rsquo;re all set</h1>
 
@@ -552,18 +726,13 @@ export default function SetupPage() {
             </div>
           </div>
 
-          <button
-            onClick={async () => {
-              await fetch('/api/settings/onboarding', { method: 'POST' });
-              router.push('/now');
-            }}
-            style={buttonStyle}
-          >
-            Let&rsquo;s go
+          {errorMessage}
+          <button onClick={finishSetup} disabled={submitting} style={buttonStyle}>
+            {submitting ? 'Saving...' : <>Let&rsquo;s go</>}
           </button>
 
           <p style={{ textAlign: 'center', marginTop: 16 }}>
-            <button onClick={() => goTo(isStandalone ? 3 : 2, 'back')} style={backStyle}>
+            <button onClick={goBack} disabled={submitting} style={backStyle}>
               Back
             </button>
           </p>

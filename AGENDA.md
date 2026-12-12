@@ -16,7 +16,7 @@ Before editing, read `~/.agents/project-template/_SPEC.md`, section "AGENDA.md".
 
 ## FOR SURE (committed, unscheduled)
 
-- **Recurring tasks (no UI yet).** Schema already supports `cadenceDays`/`cadenceYears` on `userTasks` and a `recurring` kind in the enum, but nothing sets recurrence. Why: recurrence is a core almanac concept that's silently unreachable. Plan: `Tend_Recurring_Tasks_Plan.md`
+- **Recurring tasks: finish the UI.** The edit sheet already offers a Recurring kind with an every-N-days cadence, and completing such a task creates the next one; the FAB quick-add has no recurrence choice, there are no daily/weekly/yearly presets, and `cadenceYears` is never set or used. Why: recurrence is a core almanac concept that is only half reachable. Plan: `Tend_Recurring_Tasks_Plan.md`
 
 - **Task/project creation UX.** Add a "Notes" field to task create + edit (FAB quick-add + edit sheet). When "Kind" switches to "project," change the form/sheet title from "Task" to "Project." Why: notes are missing and the mislabeled title is confusing mid-create.
 

@@ -9,7 +9,9 @@ import { z } from 'zod';
 
 const credentialsSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(8),
+  // Length rules live where a password is set (sign-up, change-password).
+  // Sign-in only checks what was typed against the stored hash.
+  password: z.string().min(1),
 });
 
 export const { handlers, auth, signIn, signOut } = NextAuth({

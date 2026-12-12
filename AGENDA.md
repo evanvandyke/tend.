@@ -10,7 +10,7 @@ Before editing, read `~/.agents/project-template/_SPEC.md`, section "AGENDA.md".
 
 1. **Header layout rebalance.** Move date + season (day, month/day, 🌿 Spring) to the LEFT under the "Tend." wordmark; keep weather + lunar on the RIGHT. Why: everything is crammed right now, lopsided on mobile — this distributes visual weight.
 2. **Garden page: can't add new plants.** PlantPicker button/modal exists but the add flow may not complete. Why: a visibly broken core action in the Garden module.
-3.
+3. **Auth.js security update.** `npm audit` reports critical advisories in `@auth/core` (via `next-auth` 5.0.0-beta.31 and `@auth/drizzle-adapter`), plus high-severity ones in build-time packages; `npm audit fix` is offered. Why: sign-in runs on this library, and the Next.js patch on 2026-12-11 did not cover it. Take the update, then re-verify sign-in, sign-up and change-password on production.
 
 ### FOLLOW-UP
 
@@ -29,8 +29,6 @@ Before editing, read `~/.agents/project-template/_SPEC.md`, section "AGENDA.md".
 - **Onboarding doesn't pre-populate ZIP from signup.** User must re-enter ZIP manually in setup. Why: avoidable friction in the first-run flow.
 
 - **Harden auth against orphaned sessions.** A persisted JWT can point at a user id that no longer exists in the DB (e.g. after a reseed), yet still passes auth — so every FK-constrained write (task create, etc.) 500s with no clue, looking like an app bug. The auth layer should validate the session user still exists and force re-login if not. Why: surfaced during the projects-on-Now work — a stale dev login silently broke all task creation. (Day-to-day fix is just signing out/in; this is the durable guard.)
-
-- **Auth.js security update.** `npm audit` reports critical advisories in `@auth/core` (via `next-auth` 5.0.0-beta.31 and `@auth/drizzle-adapter`), plus high-severity ones in build-time packages; `npm audit fix` is offered. Why: sign-in runs on this library, and the Next.js patch on 2026-12-11 did not cover it. Take the update, then re-verify sign-in, sign-up and change-password on production.
 
 - **Onboarding catch-up: day boundary and done-marking.** The catch-up list computes "today" in UTC on Vercel (`app/api/onboarding/catch-up/route.ts`), so in the Utah evening a window that closed 30 days ago drops off a few hours early; unchecked items are not recorded as done, so the Lawn month view still shows them open; recurring templates can be offered as one-off tasks. Why: found by the pre-merge review on 2026-12-11, none blocking, all visible to a new user.
 
